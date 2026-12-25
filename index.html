@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MAZU — ASEAN Food Security Early Warning Module (ICARM Pilot)</title>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet 1.9.4 CSS & JS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- TopoJSON Client v3 (for real Natural Earth / world-atlas country boundaries) -->
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      margin: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Prominent Leaflet Map Container */
+    #map {
+      width: 100%;
+      height: 560px;
+      background: #e9eff5;
+      z-index: 1;
+      border-radius: 0.75rem;
+    }
+
+    /* Clean dark-mode tile filter when Dark Canvas basemap is selected */
+    .dark-tiles .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%) saturate(45%);
+    }
+
+    /* Custom Leaflet Tooltip */
+    .leaflet-tooltip.icarm-tooltip {
+      background: rgba(15, 23, 42, 0.94);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 12px;
+      line-height: 1.45;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+      max-width: 260px;
+    }
+    .leaflet-tooltip.icarm-tooltip::before {
+      border-top-color: rgba(15, 23, 42, 0.94);
+    }
+
+    /* Horizontal Colorbar Overlay */
+    .map-legend {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(6px);
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 9px 12px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+      font-size: 11px;
+      color: #1e293b;
+      min-width: 255px;
+    }
+
+    /* Segmented button styling */
+    .seg-btn {
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 6px;
+      transition: all 0.15s ease;
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background-color: #1e3a8a;
+      color: #ffffff;
+      box-shadow: 0 1px 3px rgba(30, 58, 138, 0.3);
+    }
+    .seg-btn:not(.active) {
+      color: #475569;
+    }
+    .seg-btn:not(.active):hover {
+      background-color: #e2e8f0;
+      color: #0f172a;
+    }
+
+    /* Layer pills */
+    .layer-pill {
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 9999px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .layer-pill:hover {
+      border-color: #1e3a8a;
+      color: #1e3a8a;
+    }
+    .layer-pill.active {
+      background: #1e3a8a;
+      border-color: #1e3a8a;
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(30, 58, 138, 0.25);
+    }
+
+    /* Agricultural region marker */
+    .agri-pin {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #0f766e;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.35);
+    }
+
+    @media (max-width: 768px) {
+      #map { height: 420px; }
+      .map-legend { min-width: 210px; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+
+  <!-- Sticky Top Control Header -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3">
+      <!-- Title Row -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-blue-900 text-white flex items-center justify-center font-extrabold text-sm shadow-sm">M</div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 leading-tight">
+              MAZU — ASEAN Food Security Early Warning Module <span class="text-blue-900">(ICARM Pilot)</span>
+            </h1>
+            <p class="text-[11px] text-slate-500">
+              Real-World Geographic Atlas · Natural Earth 110m Boundaries · 5-Model CMIP6 MME (KGE 0.920)
+            </p>
+          </div>
+          <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-red-50 text-red-700 border border-red-200">
+            Prototype · Grant 2026YFE0211300
+          </span>
+        </div>
+
+        <!-- Basemap Switcher -->
+        <div class="flex items-center gap-2">
+          <label for="basemapSelect" class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Basemap</label>
+          <select id="basemapSelect" class="text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-900">
+            <option value="esriLight" selected>Esri Light Gray (Nature/AGU)</option>
+            <option value="osm">OpenStreetMap Standard</option>
+            <option value="esriSat">Esri World Imagery (Satellite)</option>
+            <option value="dark">Dark Telemetry Canvas</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Controls Row -->
+      <div class="mt-3 pt-2.5 border-t border-dashed border-slate-200 flex flex-wrap items-center gap-x-5 gap-y-2.5">
+        <!-- Scenario -->
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Scenario</span>
+          <div id="scenarioGroup" class="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+            <button class="seg-btn" data-val="SSP2-4.5">SSP2-4.5</button>
+            <button class="seg-btn active" data-val="SSP5-8.5">SSP5-8.5</button>
+          </div>
+        </div>
+
+        <!-- Horizon -->
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Horizon</span>
+          <div id="horizonGroup" class="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+            <button class="seg-btn" data-val="2050s">2050s</button>
+            <button class="seg-btn active" data-val="2090s">2090s</button>
+          </div>
+        </div>
+
+        <!-- Elasticity -->
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Elasticity (η)</span>
+          <div id="elasticityGroup" class="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+            <button class="seg-btn" data-val="base">Base (0.20 / 0.25)</button>
+            <button class="seg-btn active" data-val="panic">Panic 2008 (0.07 / 0.12)</button>
+          </div>
+        </div>
+
+        <!-- Substitution Band Slider σ -->
+        <div class="flex items-center gap-2.5 flex-1 min-w-[240px]">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+            Substitution σ: <strong id="sigmaLabel" class="text-blue-900 font-extrabold">0.00</strong>
+          </span>
+          <input id="sigmaSlider" type="range" min="0" max="1" step="0.05" value="0"
+                 class="w-full max-w-[200px] accent-blue-900 cursor-pointer" />
+          <span id="sigmaHint" class="text-[11px] text-slate-500 hidden xl:inline">Static (no adaptation)</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-4">
+
+    <!-- KPI Strip -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5" aria-label="Key Performance Indicators">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">Regional Rice + Maize Shock</div>
+        <div class="mt-1 text-2xl font-extrabold text-slate-900 tracking-tight" id="kpiShock">49.5 Mt/yr</div>
+        <div class="mt-1 text-xs text-slate-500" id="kpiShockSub">SSP5-8.5 by 2100 (~39% of 128.1 Mt baseline)</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">Global Rice Price Index</div>
+        <div class="mt-1 text-2xl font-extrabold text-red-700 tracking-tight" id="kpiRice">~225</div>
+        <div class="mt-1 text-xs text-slate-500" id="kpiRiceSub">Panic-case (η=0.07) · 2020 = 100 · Base: ~132</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">Global Maize Price Index</div>
+        <div class="mt-1 text-2xl font-extrabold text-amber-700 tracking-tight" id="kpiMaize">~147</div>
+        <div class="mt-1 text-xs text-slate-500" id="kpiMaizeSub">Panic-case (η=0.12) · 2020 = 100</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">Regional Heatwave Burden</div>
+        <div class="mt-1 text-2xl font-extrabold text-slate-900 tracking-tight" id="kpiHeat">~3×</div>
+        <div class="mt-1 text-xs text-slate-500" id="kpiHeatSub">SSP5-8.5 2100 vs. 1981–2024 baseline (+12.16 d/dec)</div>
+      </div>
+    </section>
+
+    <!-- Prominent Centerpiece Real-World Interactive Map Card -->
+    <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <!-- Map Toolbar -->
+      <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <!-- Layer Buttons -->
+        <div class="flex flex-wrap items-center gap-2" id="layerButtons">
+          <button class="layer-pill active" data-layer="diss">Combined ΔISS (Trade Exposure)</button>
+          <button class="layer-pill" data-layer="riceLoss">Rice Yield Loss (%)</button>
+          <button class="layer-pill" data-layer="maizeLoss">Maize Yield Loss (%)</button>
+          <button class="layer-pill" data-layer="ensoRisk">ENSO El Niño Severe Loss Risk (MAZU)</button>
+        </div>
+
+        <!-- Quick View & Arcs Toggle -->
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 mr-2 cursor-pointer select-none">
+            <input type="checkbox" id="toggleArcs" checked class="rounded border-slate-300 text-blue-900 focus:ring-blue-900" />
+            Show Trade Arcs
+          </label>
+          <button id="btnZoomIndo" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 transition">
+            Mainland Indochina (Zoom)
+          </button>
+          <button id="btnZoomGlobal" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 transition">
+            Global Trade Hotspots
+          </button>
+          <button id="btnResetWorld" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 transition">
+            Reset World View
+          </button>
+        </div>
+      </div>
+
+      <!-- Border Legend Strip -->
+      <div class="px-4 py-1.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-slate-600">
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3.5 h-3 border-2 border-blue-600 rounded-sm inline-block bg-blue-50"></span>
+          <strong>Indochina Source Region</strong> (THA, VNM, KHM, LAO, MMR)
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3.5 h-3 border-2 border-fuchsia-600 rounded-sm inline-block bg-fuchsia-50"></span>
+          <strong>Top-3 Absolute Hotspots</strong> (China, Philippines, Indonesia)
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3.5 h-3 border-2 border-red-600 rounded-sm inline-block bg-red-50"></span>
+          <strong>Top-3 Relative Hotspots</strong> (Norway, Congo, West Africa cluster)
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-teal-700 border border-white shadow inline-block"></span>
+          <strong>5 Key Agricultural Regions</strong> (Fig. 1)
+        </span>
+      </div>
+
+      <!-- Map + Side Country Inspector Drawer -->
+      <div class="grid grid-cols-1 lg:grid-cols-12">
+        <div class="lg:col-span-9 p-3 relative">
+          <div id="map"></div>
+          <!-- Loading status pill while fetching TopoJSON -->
+          <div id="mapStatus" class="absolute top-6 left-1/2 -translate-x-1/2 z-[1000] px-3 py-1 rounded-full bg-white/95 border border-slate-300 shadow text-xs font-semibold text-slate-700">
+            Loading Natural Earth 110m boundaries…
+          </div>
+        </div>
+
+        <!-- Click-to-Inspect Country Detail Panel -->
+        <aside class="lg:col-span-3 border-t lg:border-t-0 lg:border-l border-slate-200 bg-white p-4 flex flex-col gap-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 leading-tight" id="panelName">Thailand</h2>
+              <p class="text-xs text-slate-500 mt-0.5" id="panelRole">Indochina Source · 30.6% of 2100 shock</p>
+            </div>
+            <span id="panelBadge" class="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-red-50 text-red-700 border border-red-200">
+              SOURCE
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-y-2 gap-x-3 text-xs py-3 border-y border-slate-100" id="panelMetrics">
+            <!-- Populated dynamically -->
+          </div>
+
+          <div class="bg-slate-50 border-l-4 border-blue-900 rounded-r-lg p-3 text-xs text-slate-600 leading-relaxed" id="panelNote">
+            Click any highlighted country on the real-world map to inspect climate yield losses, ISS trade exposure, substitution-band impacts, and ENSO conditional probabilities.
+          </div>
+
+          <div class="mt-auto pt-2 text-[11px] text-slate-400">
+            Boundaries: Natural Earth / world-atlas 110m · Projection: Web Mercator (EPSG:3857)
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Bottom Grid: MAZU Pilot Alert Table & Reconciliation Note -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- MAZU Pilot Alert Table -->
+      <div class="lg:col-span-7 bg-white border border-slate-200 rounded-xl shadow-sm p-4 overflow-x-auto">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm font-bold text-slate-900">MAZU Pilot Country Alert Table</h2>
+          <span class="text-[11px] text-slate-500" id="alertTableSubtitle">El Niño conditional risk · P(loss &gt; 10%)</span>
+        </div>
+        <table class="w-full text-xs text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 text-slate-500 uppercase text-[10.5px] tracking-wider border-b border-slate-200">
+              <th class="py-2 px-3">Country</th>
+              <th class="py-2 px-3">Role</th>
+              <th class="py-2 px-3">Crop</th>
+              <th class="py-2 px-3">P(loss &gt; 10%)</th>
+              <th class="py-2 px-3">ISS / Loss</th>
+              <th class="py-2 px-3">Alert Level</th>
+            </tr>
+          </thead>
+          <tbody id="alertTableBody" class="divide-y divide-slate-100">
+            <!-- Populated dynamically -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Data & Reconciliation Note -->
+      <div class="lg:col-span-5 bg-white border border-slate-200 rounded-xl shadow-sm p-4 flex flex-col gap-3">
+        <h2 class="text-sm font-bold text-slate-900">Data &amp; Companion-Paper Reconciliation Note</h2>
+        <div class="text-xs text-slate-600 leading-relaxed space-y-2.5">
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+            <strong class="text-slate-900">Paper 1 (Climate Forcing):</strong> Validated and selected the 5-model NEX-GDDP-CMIP6 ensemble (<span class="font-mono text-[11px]">FGOALS-g3</span>, <span class="font-mono text-[11px]">GFDL-CM4</span>, <span class="font-mono text-[11px]">MRI-ESM2-0</span>, <span class="font-mono text-[11px]">NorESM2-LM</span>, <span class="font-mono text-[11px]">NorESM2-MM</span>) achieving a composite KGE of <strong>0.920</strong> (100% of the 26-model archive skill).
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+            <strong class="text-slate-900">Paper 2 (Agronomic Sensitivity &amp; ENSO):</strong> Supplies historical empirical FAOSTAT regressions (1981–2025) documenting asymmetric rice vs. maize vulnerability and ENSO El Niño conditional severe-loss probabilities (e.g., Cambodia maize 42%, Laos maize 47%, Myanmar maize 37%).
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+            <strong class="text-slate-900">Paper 3 (Trade Exposure Module — ICARM):</strong> Uses AR6 WGII elasticities calibrated to Thailand 2090s SSP5-8.5 anchors (rice ~35%, maize ~60%; <strong>49.5 Mt/yr</strong> by 2100) to compute destination-level <strong>ISS</strong>, <strong>ΔISS</strong>, and the <strong>σ substitution-sensitivity band</strong>. For rice, full substitution (σ = 1.0) is physically unattainable due to the thin global market (~6–10% traded).
+          </div>
+        </div>
+        <div class="mt-auto pt-2 border-t border-slate-100 text-[11px] text-slate-400">
+          National Key R&amp;D Program of China · Grant No. <strong>2026YFE0211300</strong> · NUIST &amp; NDMC Myanmar
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      // ============================================================
+      // 1. STATE & PROJECT DATA (Paper 1, Paper 2, Paper 3)
+      // ============================================================
+      const state = {
+        scenario: "SSP5-8.5",    // "SSP2-4.5" | "SSP5-8.5"
+        horizon: "2090s",        // "2050s" | "2090s"
+        elasticity: "panic",     // "base" | "panic"
+        sigma: 0.0,              // 0.00 to 1.00
+        layer: "diss",           // "diss" | "riceLoss" | "maizeLoss" | "ensoRisk"
+        basemap: "esriLight",    // "esriLight" | "osm" | "esriSat" | "dark"
+        showArcs: true,
+        selectedName: "Thailand"
+      };
+
+      // ISO Numeric (3-digit string from world-atlas 110m countries-110m.json) -> Country Data
+      const COUNTRY_DATA = {
+        // --- Indochina Source Region (Blue border) ---
+        "764": {
+          name: "Thailand", iso: "THA", group: "source", role: "Indochina Source · 30.6% of 2100 shock",
+          iss: 5.4, dIss: -0.75, lossKt: 573,
+          riceLoss90: 35.0, riceLoss50: 14.1, riceLoss245_90: 15.3, riceLoss245_50: 7.7,
+          maizeLoss90: 60.0, maizeLoss50: 24.2, maizeLoss245_90: 26.3, maizeLoss245_50: 13.4,
+          ensoRice: 0, ensoMaize: 5,
+          note: "Chao Phraya Basin & Isaan plateau. Exports 82.1 Mt rice (2010–2023). Anchors Paper 3 AR6 calibration (rice ~35%, maize ~60% by 2090s SSP5-8.5)."
+        },
+        "704": {
+          name: "Vietnam", iso: "VNM", group: "source", role: "Indochina Source · 30.1% of 2100 shock",
+          iss: 1.3, dIss: -0.19, lossKt: 430,
+          riceLoss90: 31.5, riceLoss50: 12.4, riceLoss245_90: 13.9, riceLoss245_50: 7.5,
+          maizeLoss90: 49.5, maizeLoss50: 19.5, maizeLoss245_90: 22.0, maizeLoss245_50: 11.9,
+          ensoRice: 0, ensoMaize: 11,
+          note: "Mekong & Red River Deltas. Exports 52.4 Mt rice (2010–2023). Paper 2 identifies moderate hydrological/drought exposure in the south."
+        },
+        "116": {
+          name: "Cambodia", iso: "KHM", group: "source", role: "Indochina Source · 5.8% of 2100 shock",
+          iss: 3.4, dIss: -0.46, lossKt: 0,
+          riceLoss90: 32.9, riceLoss50: 11.6, riceLoss245_90: 14.5, riceLoss245_50: 6.3,
+          maizeLoss90: 41.7, maizeLoss50: 14.8, maizeLoss245_90: 18.5, maizeLoss245_50: 8.2,
+          ensoRice: 21, ensoMaize: 42,
+          note: "Exports 4.9 Mt rice. Paper 2 shows extreme maize drought sensitivity (14.9) and high El Niño severe-loss risk (Rice 21%, Maize 42%)."
+        },
+        "418": {
+          name: "Laos", iso: "LAO", group: "source", role: "Indochina Source · 3.5% of 2100 shock",
+          iss: 0.0, dIss: 0.0, lossKt: 0,
+          riceLoss90: 36.4, riceLoss50: 16.0, riceLoss245_90: 15.0, riceLoss245_50: 8.7,
+          maizeLoss90: 54.2, maizeLoss50: 23.8, maizeLoss245_90: 22.5, maizeLoss245_50: 13.0,
+          ensoRice: 5, ensoMaize: 47,
+          note: "Exports 0.4 Mt rice and 2.2 Mt maize. Highest El Niño maize severe-loss probability in Paper 2 (47%)."
+        },
+        "104": {
+          name: "Myanmar", iso: "MMR", group: "source", role: "Indochina Source · 29.8% of 2100 shock",
+          iss: 0.0, dIss: 0.0, lossKt: 0,
+          riceLoss90: 39.2, riceLoss50: 14.9, riceLoss245_90: 14.3, riceLoss245_50: 7.5,
+          maizeLoss90: 55.4, maizeLoss50: 21.1, maizeLoss245_90: 20.3, maizeLoss245_50: 10.7,
+          ensoRice: 0, ensoMaize: 37,
+          note: "Highest projected rice yield loss (39.2% under SSP5-8.5 2090s) and largest Indochina maize exporter (9.6 Mt). El Niño maize severe-loss risk: 37%."
+        },
+
+        // --- Top-3 Absolute Hotspots (Magenta border) ---
+        "156": {
+          name: "China", iso: "CHN", group: "abs", role: "Top-3 Absolute Hotspot (#1)",
+          iss: 0.8, dIss: -0.10, lossKt: 2620,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "Largest absolute tonnage loss (2,620 kt, SSP5-8.5 2050s). Despite low relative ISS (0.8%), China's import volume drives global rice price formation."
+        },
+        "608": {
+          name: "Philippines", iso: "PHL", group: "abs", role: "Top-3 Absolute Hotspot (#2)",
+          iss: 6.0, dIss: -0.50, lossKt: 2111,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: 62, ensoMaize: null,
+          note: "2,111 kt loss (SSP5-8.5 2050s). Only country appearing in both top-3 absolute and high relative exposure tiers. MAZU pilot RED alert (62%)."
+        },
+        "360": {
+          name: "Indonesia", iso: "IDN", group: "abs", role: "Top-3 Absolute Hotspot (#3)",
+          iss: 1.0, dIss: -0.10, lossKt: 683,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: 28, ensoMaize: null,
+          note: "683 kt loss (SSP5-8.5 2050s). MAZU pilot YELLOW alert (28% probability of rice loss > 10% in El Niño years)."
+        },
+
+        // --- Top-3 Relative Hotspots & West Africa Cluster (Crimson border) ---
+        "578": {
+          name: "Norway", iso: "NOR", group: "rel", role: "Top-3 Relative Hotspot",
+          iss: 24.5, dIss: -2.10, lossKt: 120,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "Small domestic rice supply amplifies Indochina trade disruption into >2.0 pp relative ΔISS exposure."
+        },
+        "178": {
+          name: "Republic of the Congo", iso: "COG", group: "rel", role: "Top-3 Relative Hotspot",
+          iss: 26.8, dIss: -2.35, lossKt: 180,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "Highlighted relative hotspot in Paper 3 Fig. 10. Structural import dependence on Indochina rice corridors."
+        },
+        "686": {
+          name: "Senegal", iso: "SEN", group: "rel", role: "West Africa Relative Hotspot",
+          iss: 16.4, dIss: -1.35, lossKt: 210,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "West African rice importer with acute vulnerability to global price spikes and export restrictions."
+        },
+        "204": {
+          name: "Benin", iso: "BEN", group: "rel", role: "West Africa Relative Hotspot",
+          iss: 21.5, dIss: -1.85, lossKt: 195,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "High relative rice exposure within the West Africa cluster (Paper 3 Fig. 10)."
+        },
+        "768": {
+          name: "Togo", iso: "TGO", group: "rel", role: "West Africa Relative Hotspot",
+          iss: 19.2, dIss: -1.65, lossKt: 110,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "Part of the West African relative hotspot cluster with limited fiscal capacity to outbid major importers."
+        },
+
+        // --- Other Major Importers & Trade Partners ---
+        "458": {
+          name: "Malaysia", iso: "MYS", group: "importer", role: "High-ISS ASEAN Importer (#4 Abs.)",
+          iss: 12.0, dIss: -1.01, lossKt: 636,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: 41, ensoMaize: null,
+          note: "636 kt loss, 12.0% ISS, −1.01 pp ΔISS. MAZU pilot ORANGE alert (41%)."
+        },
+        "384": {
+          name: "Côte d'Ivoire", iso: "CIV", group: "importer", role: "Major African Importer (#5 Abs.)",
+          iss: 13.6, dIss: -1.10, lossKt: 635,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: 35, ensoMaize: null,
+          note: "635 kt loss, 13.6% ISS, −1.10 pp ΔISS. MAZU pilot YELLOW alert (35%)."
+        },
+        "710": {
+          name: "South Africa", iso: "ZAF", group: "importer", role: "Highest Baseline Rice ISS (#7 Abs.)",
+          iss: 32.2, dIss: -2.61, lossKt: 509,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "Highest baseline rice ISS globally (32.2%) and steepest projected ΔISS (−2.61 pp)."
+        },
+        "840": {
+          name: "United States", iso: "USA", group: "importer", role: "Top-10 Importer (#9 Abs.)",
+          iss: 6.7, dIss: -0.50, lossKt: 424,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "424 kt projected loss (SSP5-8.5 2050s), 6.7% ISS."
+        },
+        "288": {
+          name: "Ghana", iso: "GHA", group: "importer", role: "Top-10 Importer (#10 Abs.)",
+          iss: 17.8, dIss: -1.48, lossKt: 391,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: 22, ensoMaize: null,
+          note: "391 kt loss, 17.8% ISS, −1.48 pp ΔISS. MAZU pilot GREEN alert (22%)."
+        },
+        "368": {
+          name: "Iraq", iso: "IRQ", group: "importer", role: "High-ISS Middle East Importer",
+          iss: 15.9, dIss: -1.30, lossKt: 338,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "15.9% ISS and −1.30 pp projected ΔISS under SSP5-8.5."
+        },
+        "566": {
+          name: "Nigeria", iso: "NGA", group: "importer", role: "Major West African Importer",
+          iss: 3.7, dIss: -0.32, lossKt: 324,
+          riceLoss90: 0, maizeLoss90: 0, ensoRice: null, ensoMaize: null,
+          note: "3.7% baseline rice ISS; vulnerable to global price spikes during acute crises."
+        }
+      };
+
+      // Curved trade-flow destinations from Thailand (13.75, 100.5) & Vietnam (10.82, 106.63)
+      const TRADE_ARCS = [
+        { from: [13.75, 100.5], to: [35.0, 104.2], name: "China", label: "2,620 kt (0.8% ISS)", weight: 3.4, color: "#c026d3" },
+        { from: [10.82, 106.63], to: [12.88, 121.77], name: "Philippines", label: "2,111 kt (6.0% ISS)", weight: 3.0, color: "#c026d3" },
+        { from: [10.82, 106.63], to: [-2.5, 118.0], name: "Indonesia", label: "683 kt (1.0% ISS)", weight: 2.1, color: "#c026d3" },
+        { from: [13.75, 100.5], to: [4.21, 101.97], name: "Malaysia", label: "636 kt (12.0% ISS)", weight: 2.0, color: "#d97706" },
+        { from: [10.82, 106.63], to: [7.54, -5.55], name: "Côte d'Ivoire", label: "635 kt (13.6% ISS)", weight: 2.0, color: "#dc2626" },
+        { from: [13.75, 100.5], to: [-28.8, 24.7], name: "South Africa", label: "509 kt (32.2% ISS)", weight: 2.2, color: "#dc2626" },
+        { from: [13.75, 100.5], to: [37.5, -95.7], name: "USA", label: "424 kt (6.7% ISS)", weight: 1.7, color: "#1d4ed8" },
+        { from: [10.82, 106.63], to: [7.95, -1.02], name: "Ghana", label: "391 kt (17.8% ISS)", weight: 1.8, color: "#dc2626" },
+        { from: [13.75, 100.5], to: [33.22, 43.68], name: "Iraq", label: "−1.30 pp ΔISS (15.9% ISS)", weight: 1.6, color: "#d97706" },
+        { from: [13.75, 100.5], to: [9.08, 8.68], name: "Nigeria", label: "3.7% ISS", weight: 1.5, color: "#d97706" }
+      ];
+
+      // 5 Key Agricultural Regions from Paper 2/3 Fig. 1
+      const AGRI_REGIONS = [
+        { name: "Mekong Delta", lat: 10.05, lng: 105.75, desc: "Vietnam's primary rice export bowl; sensitive to salinity intrusion & seasonal drought." },
+        { name: "Red River Delta", lat: 20.95, lng: 106.10, desc: "Northern Vietnam intensive double-rice basin; exposed to R95p extreme rainfall surges." },
+        { name: "Chao Phraya Basin", lat: 15.05, lng: 100.25, desc: "Thailand's core flood-plain rice system; anchors Paper 3 yield-loss curve." },
+        { name: "Irrawaddy Delta", lat: 16.65, lng: 95.35, desc: "Myanmar's monsoon rice heartland; vulnerable to cyclones, floods & late-monsoon shifts." },
+        { name: "Tonle Sap Basin", lat: 12.90, lng: 104.05, desc: "Cambodia's hydrological pulse basin; strong maize & rice sensitivity to SPEI anomalies." }
+      ];
+
+      // ============================================================
+      // 2. COLOR SCALES (Nature / AGU Sequential & Clean Ramps)
+      // ============================================================
+      const RAMPS = {
+        diss: { title: "Combined ΔISS (pp · σ-adjusted)", min: 0, max: 2.61, colors: ["#fef9c3", "#fde047", "#fb923c", "#dc2626", "#7f1d1d"], fmt: (v) => `−${v.toFixed(2)} pp` },
+        riceLoss: { title: "Rice Yield Loss (%)", min: 0, max: 40, colors: ["#eff6ff", "#bfdbfe", "#fb923c", "#dc2626", "#7f1d1d"], fmt: (v) => `${v.toFixed(1)}%` },
+        maizeLoss: { title: "Maize Yield Loss (%)", min: 0, max: 60, colors: ["#fefce8", "#fde047", "#f59e0b", "#c2410c", "#7c2d12"], fmt: (v) => `${v.toFixed(1)}%` },
+        ensoRisk: { title: "El Niño Severe-Loss Prob. (Maize/Pilot %)", min: 0, max: 65, colors: ["#f0fdf4", "#bbf7d0", "#fde047", "#f97316", "#b91c1c"], fmt: (v) => `${v.toFixed(0)}%` }
+      };
+
+      function hexToRgb(h) {
+        const n = parseInt(h.slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+
+      function sampleColor(rampKey, t) {
+        const stops = RAMPS[rampKey].colors;
+        const cl = Math.max(0, Math.min(1, t));
+        const idx = cl * (stops.length - 1);
+        const lo = Math.floor(idx), hi = Math.min(stops.length - 1, Math.ceil(idx));
+        const f = idx - lo;
+        const c1 = hexToRgb(stops[lo]), c2 = hexToRgb(stops[hi]);
+        return `rgb(${Math.round(c1[0] + (c2[0] - c1[0]) * f)},${Math.round(c1[1] + (c2[1] - c1[1]) * f)},${Math.round(c1[2] + (c2[2] - c1[2]) * f)})`;
+      }
+
+      function getCropLoss(d, crop) {
+        if (!d) return 0;
+        const is5 = state.scenario === "SSP5-8.5";
+        const is90 = state.horizon === "2090s";
+        if (crop === "rice") {
+          return is5 ? (is90 ? d.riceLoss90 : d.riceLoss50) : (is90 ? d.riceLoss245_90 : d.riceLoss245_50);
+        }
+        return is5 ? (is90 ? d.maizeLoss90 : d.maizeLoss50) : (is90 ? d.maizeLoss245_90 : d.maizeLoss245_50);
+      }
+
+      // ============================================================
+      // 3. INITIALIZE LEAFLET MAP & BASEMAPS
+      // ============================================================
+      const map = L.map("map", {
+        center: [16, 48],
+        zoom: 2.3,
+        minZoom: 2,
+        maxZoom: 10,
+        worldCopyJump: true
+      });
+
+      const BASEMAPS = {
+        esriLight: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+          attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ", maxZoom: 16
+        }),
+        osm: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap contributors", maxZoom: 18
+        }),
+        esriSat: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+          attribution: "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics", maxZoom: 18
+        }),
+        dark: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+          attribution: "Tiles &copy; Esri (Dark Filter)", maxZoom: 16
+        })
+      };
+
+      let activeTile = BASEMAPS.esriLight.addTo(map);
+
+      // Legend Control (bottom-left)
+      const legendControl = L.control({ position: "bottomleft" });
+      legendControl.onAdd = function () {
+        const div = L.DomUtil.create("div", "map-legend");
+        div.id = "mapLegendBox";
+        return div;
+      };
+      legendControl.addTo(map);
+
+      function updateLegend() {
+        const box = document.getElementById("mapLegendBox");
+        if (!box) return;
+        const r = RAMPS[state.layer];
+        const grad = `linear-gradient(to right, ${r.colors.join(",")})`;
+        box.innerHTML = `
+          <div style="font-weight:700; margin-bottom:4px; font-size:11px; color:#0f172a;">${r.title}</div>
+          <div style="height:10px; border-radius:4px; border:1px solid #94a3b8; background:${grad};"></div>
+          <div style="display:flex; justify-content:space-between; margin-top:3px; font-size:10px; color:#475569; font-weight:600;">
+            <span>${r.fmt(r.min)}</span>
+            <span>${r.fmt((r.min + r.max) / 2)}</span>
+            <span>${r.fmt(r.max)}</span>
+          </div>
+        `;
+      }
+
+      // 5 Key Agricultural Region Markers
+      const agriLayer = L.layerGroup().addTo(map);
+      AGRI_REGIONS.forEach((z) => {
+        const icon = L.divIcon({ className: "", html: `<div class="agri-pin" title="${z.name}"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] });
+        L.marker([z.lat, z.lng], { icon })
+          .bindPopup(`<div style="font-family:Inter,sans-serif; font-size:12px;"><strong>${z.name}</strong><br/><span style="color:#475569;">${z.desc}</span></div>`)
+          .addTo(agriLayer);
+      });
+
+      // Curved Trade Flow Arcs Layer
+      const arcLayer = L.layerGroup().addTo(map);
+      function makeCurve(p1, p2, steps = 28) {
+        const latlngs = [];
+        const midLat = (p1[0] + p2[0]) / 2 + Math.min(20, Math.abs(p1[1] - p2[1]) * 0.14);
+        const midLng = (p1[1] + p2[1]) / 2;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const lat = (1 - t) * (1 - t) * p1[0] + 2 * (1 - t) * t * midLat + t * t * p2[0];
+          const lng = (1 - t) * (1 - t) * p1[1] + 2 * (1 - t) * t * midLng + t * t * p2[1];
+          latlngs.push([lat, lng]);
+        }
+        return latlngs;
+      }
+
+      function renderArcs() {
+        arcLayer.clearLayers();
+        if (!state.showArcs) return;
+        const opacity = Math.max(0.18, 0.78 * (1 - state.sigma * 0.65));
+        TRADE_ARCS.forEach((arc) => {
+          const pts = makeCurve(arc.from, arc.to);
+          L.polyline(pts, {
+            color: arc.color,
+            weight: arc.weight,
+            opacity: opacity,
+            dashArray: "5, 5"
+          })
+            .bindTooltip(`<strong>Trade Flow → ${arc.name}</strong><br/>${arc.label}<br/>σ-adjusted: ${(1 - state.sigma).toFixed(2)}× static`, { className: "icarm-tooltip", sticky: true })
+            .addTo(arcLayer);
+        });
+      }
+
+      // ============================================================
+      // 4. LOAD REAL NATURAL EARTH 110m TOPOJSON BOUNDARIES
+      // ============================================================
+      let geoLayer = null;
+
+      function styleFeature(feature) {
+        const id = String(feature.id).padStart(3, "0");
+        const d = COUNTRY_DATA[id];
+        if (!d) {
+          return {
+            fillColor: state.basemap === "dark" ? "#1e293b" : "#f1f5f9",
+            weight: 0.6,
+            opacity: 0.7,
+            color: state.basemap === "dark" ? "#334155" : "#cbd5e1",
+            fillOpacity: state.basemap === "esriSat" ? 0.08 : 0.45
+          };
+        }
+
+        // Border color per hotspot classification
+        let borderCol = "#475569";
+        let borderW = 1.4;
+        if (d.group === "source") { borderCol = "#2563eb"; borderW = 2.4; }
+        else if (d.group === "abs") { borderCol = "#c026d3"; borderW = 2.6; }
+        else if (d.group === "rel") { borderCol = "#dc2626"; borderW = 2.6; }
+
+        let fillCol = "#cbd5e1";
+        let fillOp = 0.76;
+
+        if (state.layer === "diss") {
+          if (d.group === "source") {
+            fillCol = "#3b82f6";
+            fillOp = 0.68;
+          } else {
+            const adj = Math.abs(d.dIss) * (1 - state.sigma);
+            fillCol = sampleColor("diss", adj / 2.61);
+            fillOp = Math.max(0.28, 0.85 * (1 - state.sigma * 0.55));
+          }
+        } else if (state.layer === "riceLoss") {
+          const val = getCropLoss(d, "rice");
+          if (val > 0) fillCol = sampleColor("riceLoss", val / 40);
+          else { fillCol = "#e2e8f0"; fillOp = 0.35; }
+        } else if (state.layer === "maizeLoss") {
+          const val = getCropLoss(d, "maize");
+          if (val > 0) fillCol = sampleColor("maizeLoss", val / 60);
+          else { fillCol = "#e2e8f0"; fillOp = 0.35; }
+        } else if (state.layer === "ensoRisk") {
+          const p = d.ensoMaize !== null ? d.ensoMaize : (d.ensoRice !== null ? d.ensoRice : -1);
+          if (p >= 0) fillCol = sampleColor("ensoRisk", p / 65);
+          else { fillCol = "#e2e8f0"; fillOp = 0.35; }
+        }
+
+        return {
+          fillColor: fillCol,
+          weight: borderW,
+          opacity: 1,
+          color: borderCol,
+          fillOpacity: fillOp
+        };
+      }
+
+      function updateSidePanel(d) {
+        if (!d) return;
+        state.selectedName = d.name;
+        document.getElementById("panelName").textContent = d.name;
+        document.getElementById("panelRole").textContent = d.role;
+        const badge = document.getElementById("panelBadge");
+        if (d.group === "source") {
+          badge.textContent = "SOURCE"; badge.className = "px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-blue-50 text-blue-700 border border-blue-200";
+        } else if (d.group === "abs") {
+          badge.textContent = "TOP ABS"; badge.className = "px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200";
+        } else if (d.group === "rel") {
+          badge.textContent = "TOP REL"; badge.className = "px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-red-50 text-red-700 border border-red-200";
+        } else {
+          badge.textContent = "IMPORTER"; badge.className = "px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-amber-50 text-amber-700 border border-amber-200";
+        }
+
+        const adjDiss = d.dIss * (1 - state.sigma);
+        const adjKt = Math.round(d.lossKt * (1 - state.sigma));
+        const rLoss = getCropLoss(d, "rice");
+        const mLoss = getCropLoss(d, "maize");
+
+        document.getElementById("panelMetrics").innerHTML = `
+          <span class="text-slate-500">Baseline ISS</span><span class="font-bold text-right">${d.iss > 0 ? d.iss.toFixed(1) + "%" : "—"}</span>
+          <span class="text-slate-500">ΔISS (σ=${state.sigma.toFixed(2)})</span><span class="font-bold text-right">${d.dIss !== 0 ? adjDiss.toFixed(2) + " pp" : "—"}</span>
+          <span class="text-slate-500">Abs. Loss (σ-adj.)</span><span class="font-bold text-right">${d.lossKt > 0 ? adjKt.toLocaleString() + " kt" : "—"}</span>
+          <span class="text-slate-500">Rice Loss (${state.horizon})</span><span class="font-bold text-right">${rLoss > 0 ? rLoss.toFixed(1) + "%" : "—"}</span>
+          <span class="text-slate-500">Maize Loss (${state.horizon})</span><span class="font-bold text-right">${mLoss > 0 ? mLoss.toFixed(1) + "%" : "—"}</span>
+          <span class="text-slate-500">ENSO Rice / Maize</span><span class="font-bold text-right">${d.ensoRice !== null ? d.ensoRice + "%" : "—"} / ${d.ensoMaize !== null ? d.ensoMaize + "%" : "—"}</span>
+        `;
+        document.getElementById("panelNote").innerHTML = `<strong>Paper 2 / 3 Context:</strong> ${d.note}`;
+      }
+
+      fetch("https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json")
+        .then((res) => res.json())
+        .then((world) => {
+          const geojson = topojson.feature(world, world.objects.countries);
+          geoLayer = L.geoJSON(geojson, {
+            style: styleFeature,
+            onEachFeature: (feature, layer) => {
+              const id = String(feature.id).padStart(3, "0");
+              const d = COUNTRY_DATA[id];
+              const fallbackName = feature.properties && feature.properties.name ? feature.properties.name : `ISO ${id}`;
+              layer.on({
+                mouseover: (e) => {
+                  const l = e.target;
+                  l.setStyle({ weight: 3.2, fillOpacity: 0.9 });
+                  if (d) {
+                    const adjDiss = (d.dIss * (1 - state.sigma)).toFixed(2);
+                    const adjKt = Math.round(d.lossKt * (1 - state.sigma)).toLocaleString();
+                    l.bindTooltip(`
+                      <div style="font-weight:700; color:#93c5fd; margin-bottom:2px;">${d.name} (${d.iso})</div>
+                      <div>ISS: <b>${d.iss}%</b> · ΔISS (σ=${state.sigma.toFixed(2)}): <b>${adjDiss} pp</b></div>
+                      <div>Loss: <b>${adjKt} kt</b> · Class: <b>${d.group.toUpperCase()}</b></div>
+                      ${d.riceLoss90 ? `<div>Rice / Maize (${state.horizon}): <b>${getCropLoss(d, "rice").toFixed(1)}% / ${getCropLoss(d, "maize").toFixed(1)}%</b></div>` : ""}
+                    `, { className: "icarm-tooltip", sticky: true }).openTooltip();
+                  } else {
+                    l.bindTooltip(`<strong>${fallbackName}</strong><br/><span style="color:#cbd5e1;">No direct Indochina shock data</span>`, { className: "icarm-tooltip", sticky: true }).openTooltip();
+                  }
+                },
+                mouseout: (e) => {
+                  if (geoLayer) geoLayer.resetStyle(e.target);
+                },
+                click: () => {
+                  if (d) updateSidePanel(d);
+                }
+              });
+            }
+          }).addTo(map);
+
+          document.getElementById("mapStatus").style.display = "none";
+          updateSidePanel(COUNTRY_DATA["764"]); // Default Thailand
+          updateLegend();
+        })
+        .catch(() => {
+          const st = document.getElementById("mapStatus");
+          st.textContent = "Unable to load world-atlas TopoJSON (check network).";
+          st.classList.add("text-red-700", "bg-red-50", "border-red-200");
+        });
+
+      // ============================================================
+      // 5. KPIs & ALERT TABLE
+      // ============================================================
+      function updateKPIs() {
+        const is5 = state.scenario === "SSP5-8.5";
+        const isPanic = state.elasticity === "panic";
+        document.getElementById("kpiShock").textContent = is5 ? "49.5 Mt/yr" : "21.8 Mt/yr";
+        document.getElementById("kpiShockSub").textContent = is5
+          ? "SSP5-8.5 by 2100 (~39% of 128.1 Mt baseline)"
+          : "SSP2-4.5 by 2100 (~17% of 128.1 Mt baseline)";
+        document.getElementById("kpiRice").textContent = is5 ? (isPanic ? "~225" : "~132") : (isPanic ? "~115" : "~99");
+        document.getElementById("kpiRiceSub").textContent = `${isPanic ? "Panic-case (η=0.07)" : "Base-case (η=0.20)"} · 2020 = 100`;
+        document.getElementById("kpiMaize").textContent = is5 ? (isPanic ? "~147" : "~135") : (isPanic ? "~129" : "~126");
+        document.getElementById("kpiMaizeSub").textContent = `${isPanic ? "Panic-case (η=0.12)" : "Base-case (η=0.25)"} · 2020 = 100`;
+        document.getElementById("kpiHeat").textContent = is5 ? "~3×" : "~1.8×";
+      }
+
+      const ALERT_ROWS = [
+        { name: "Philippines", role: "Importer (#2 Abs.)", crop: "Rice", p: 62, iss: "6.0% ISS" },
+        { name: "Laos", role: "Source Producer", crop: "Maize", p: 47, iss: "3.5% shock" },
+        { name: "Cambodia", role: "Source Producer", crop: "Maize", p: 42, iss: "5.8% shock" },
+        { name: "Malaysia", role: "Importer (#4 Abs.)", crop: "Rice", p: 41, iss: "12.0% ISS" },
+        { name: "Myanmar", role: "Source Producer", crop: "Maize", p: 37, iss: "29.8% shock" },
+        { name: "Vietnam", role: "Source Producer", crop: "Rice", p: 35, iss: "30.1% shock" },
+        { name: "Côte d'Ivoire", role: "Importer (#5 Abs.)", crop: "Rice", p: 35, iss: "13.6% ISS" },
+        { name: "Indonesia", role: "Importer (#3 Abs.)", crop: "Rice", p: 28, iss: "1.0% ISS" },
+        { name: "Ghana", role: "Importer (#10 Abs.)", crop: "Rice", p: 22, iss: "17.8% ISS" }
+      ];
+
+      function renderAlertTable() {
+        const mult = state.scenario === "SSP5-8.5" ? 1.0 : 0.78;
+        const body = document.getElementById("alertTableBody");
+        body.innerHTML = ALERT_ROWS.map((r) => {
+          const adjP = Math.round(r.p * mult);
+          let lvl = "GREEN", cls = "bg-green-50 text-green-700 border-green-200";
+          if (adjP >= 45) { lvl = "RED"; cls = "bg-red-50 text-red-700 border-red-200"; }
+          else if (adjP >= 38) { lvl = "ORANGE"; cls = "bg-orange-50 text-orange-700 border-orange-200"; }
+          else if (adjP >= 25) { lvl = "YELLOW"; cls = "bg-yellow-50 text-yellow-800 border-yellow-200"; }
+          return `
+            <tr class="hover:bg-slate-50 transition">
+              <td class="py-2 px-3 font-semibold text-slate-900">${r.name}</td>
+              <td class="py-2 px-3 text-slate-500">${r.role}</td>
+              <td class="py-2 px-3 text-slate-700">${r.crop}</td>
+              <td class="py-2 px-3 font-bold text-slate-900">${adjP}%</td>
+              <td class="py-2 px-3 text-slate-600">${r.iss}</td>
+              <td class="py-2 px-3"><span class="px-2 py-0.5 text-[10px] font-bold rounded-full border ${cls}">${lvl}</span></td>
+            </tr>
+          `;
+        }).join("");
+        document.getElementById("alertTableSubtitle").textContent = `${state.scenario} · El Niño conditional risk · P(loss > 10%)`;
+      }
+
+      function refreshAll() {
+        if (geoLayer) geoLayer.setStyle(styleFeature);
+        renderArcs();
+        updateLegend();
+        updateKPIs();
+        renderAlertTable();
+        const current = Object.values(COUNTRY_DATA).find((c) => c.name === state.selectedName);
+        if (current) updateSidePanel(current);
+      }
+
+      // ============================================================
+      // 6. EVENT LISTENERS
+      // ============================================================
+      function bindSeg(groupId, stateKey) {
+        const el = document.getElementById(groupId);
+        el.querySelectorAll(".seg-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            el.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+            btn.classList.add("active");
+            state[stateKey] = btn.dataset.val;
+            refreshAll();
+          });
+        });
+      }
+      bindSeg("scenarioGroup", "scenario");
+      bindSeg("horizonGroup", "horizon");
+      bindSeg("elasticityGroup", "elasticity");
+
+      document.querySelectorAll(".layer-pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".layer-pill").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.layer = btn.dataset.layer;
+          refreshAll();
+        });
+      });
+
+      document.getElementById("sigmaSlider").addEventListener("input", (e) => {
+        state.sigma = parseFloat(e.target.value);
+        document.getElementById("sigmaLabel").textContent = state.sigma.toFixed(2);
+        document.getElementById("sigmaHint").textContent =
+          state.sigma === 0 ? "Static (no adaptation)" : state.sigma === 1 ? "Full substitution (unreachable for rice)" : "Partial substitution";
+        refreshAll();
+      });
+
+      document.getElementById("toggleArcs").addEventListener("change", (e) => {
+        state.showArcs = e.target.checked;
+        renderArcs();
+      });
+
+      document.getElementById("basemapSelect").addEventListener("change", (e) => {
+        state.basemap = e.target.value;
+        map.removeLayer(activeTile);
+        activeTile = BASEMAPS[state.basemap].addTo(map);
+        document.getElementById("map").classList.toggle("dark-tiles", state.basemap === "dark");
+        if (geoLayer) geoLayer.setStyle(styleFeature);
+      });
+
+      // Quick View buttons
+      document.getElementById("btnZoomIndo").addEventListener("click", () => map.flyTo([16.5, 101.2], 5.2, { duration: 1.0 }));
+      document.getElementById("btnZoomGlobal").addEventListener("click", () => map.flyTo([15, 48], 2.4, { duration: 1.0 }));
+      document.getElementById("btnResetWorld").addEventListener("click", () => map.flyTo([20, 15], 2.0, { duration: 1.0 }));
+
+      // Initial render
+      renderArcs();
+      updateKPIs();
+      renderAlertTable();
+    })();
+  </script>
+</body>
+</html>
